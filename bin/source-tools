@@ -1,0 +1,4 @@
+#!/bin/sh
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+exec mvn -q -f pom.xml compile exec:java -Psource-tools -Dexec.args="$*"

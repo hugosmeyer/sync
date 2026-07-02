@@ -1,0 +1,103 @@
+# Project brief: Informix → MS SQL sync
+
+Use this document as the single source of truth when working on this repo with no other context. It describes the project as built: layout, config, behaviour, and how to run or extend it.
+
+---
+
+## What the project does
+
+- **Source**: Informix. **Target**: MS SQL Server.
+- Tables stay in sync by reading from **delta tables** on Informix. Each base table has a corresponding `&lt;table&gt;_delta` table. Triggers on the base table (INSERT/UPDATE/DELETE) insert one row into the delta table per change. All delta tables use **one shared sequence** so changes have a global order.
+- A **sync process** (Java) repeatedly: finds the **smallest unprocessed sequence** across all delta tables (or from an optional **registry table**), applies that row to MS SQL (INSERT/UPDATE/DELETE according to an operation column), then marks the delta row as processed on Informix.
+- **No transactions on Informix** (auto-commit only). MS SQL uses transactions. JDBC only (no ODBC).
+
+---
+
+## Delta table shape (on Informix)
+
+Each delta table (name: base table + "_delta") has:
+
+- All columns from the base table (same names and types; SERIAL/SERIAL8 become INTEGER/INT8 in the delta).
+- **Delta columns** (names configurable in [Delta]):
+  - **Sequence column** (e.g. `delta_seq`) — from the shared sequence (global order).
+  - **Created** (e.g. `delta_created`) — datetime when the row was inserted.
+  - **Status** (e.g. `delta_status`) — 'N' initially, set to 'Y' when sync has applied it.
+  - **Attempted** (e.g. `delta_attempted`) — datetime when sync last attempted (e.g. after final retry failure).
+  - **Operation** (e.g. `delta_op`) — 'I' / 'U' / 'D'.
+
+Triggers on the **base** table insert into the delta table (using the shared sequence NEXTVAL, CURRENT for created, 'N', NULL, 'I'/'U'/'D').
+
+---
+
+## Optional: registry table (optimization)
+
+- A single table (e.g. `dtt_delta_triggered_tables`) with columns: **source_table**, **delta_seq**, **triggered_at**.
+- A trigger on **each delta table** (ON INSERT) inserts one row into this registry.
+- The sync process can then find the “next” row with **one query** (e.g. `SELECT FIRST 1 source_table, delta_seq FROM registry ORDER BY delta_seq`) instead of one MIN() per delta table. After processing that row, the sync deletes it from the registry. If the registry table does not exist or is empty, sync falls back to querying each delta table for MIN(delta_seq).
+
+---
+
+## Config: two-file (recommended) or single-file
+
+**Two-file** — Static (no secrets) + database (credentials only).
+
+- **etc/static.ini** — [Delta], [TypeMapping], [Tables], per-table sections (Keys, col=type:default). No [Source] or [Destination]. Safe to commit.
+- **etc/database.ini** — Only [Source] and [Destination]: Host, Port, Database, Server, User, Password, Encrypt, TrustServerCertificate. Copy from **etc/database.ini.example**. Do not commit (add to .gitignore).
+
+Load: merge static then database (database wins for [Source]/[Destination]). CLI: `--config etc/static.ini --database etc/database.ini`.
+
+**Single-file** — One INI with everything (e.g. **etc/sync.ini**): `--config etc/sync.ini` (no `--database`). Backward compatible.
+
+**Sections (in static or single file):**
+
+- **[Delta]** — **DeltaTableSuffix** (e.g. `_delta` or `_trgdlt`; default `_delta`). SequenceColumn, CreatedColumn, StatusColumn, AttemptedColumn, OperationColumn; SequenceName; optional RegistryTable.
+- **[Tables]** — `SourceTable = DestinationTable` (option name = source, value = destination).
+- **Per-table [TableName]** — Keys = comma-separated (optional; else discovered from Informix PK/unique). col = type:default for NULL replacement only when literal after ":". Table names in Informix **as-is** (case-sensitive).
+
+---
+
+## Repo layout
+
+- **src/** — Java: `src/main/java/sync/*.java`, `src/main/resources/` (e.g. config.properties for ConnectionTest).
+- **bin/** — Scripts (run from repo root): `sync`, `gen-ddl`, `gen-triggers`; default config is `etc/sync.ini`.
+- **etc/** — Config: `static.ini` (no credentials), `database.ini` (credentials; from `database.ini.example`), optional `sync.ini` (single-file). No config.properties.
+- **sql/** — SQL artifacts: `check_keys.sql` (diagnostic queries for Informix key discovery), and generated `delta_ddl.sql`, `triggers.sql`.
+- **Root**: `pom.xml` (Maven, Java 8), `Makefile`, `README.md`, `PROJECT_OVERVIEW.md`, `.gitignore` (target/, *.class, *.jar).
+- **target/** — Maven build output (created by `make build`).
+
+---
+
+## Main components (Java)
+
+- **Sync** — Main loop: connect to Informix (read-only for metadata + read/update delta rows) and MS SQL; optionally use registry table to get next (source_table, delta_seq); else compute MIN(delta_seq) per delta table; fetch row, apply to MS SQL (INSERT/UPDATE/DELETE), mark delta row (status='Y', attempted=now); on final retry failure only mark attempted. Conflict rules: UPDATE→0 rows → INSERT; DELETE→0 rows → success; INSERT→unique/PK violation → DELETE by key then INSERT. Retries on transient errors (e.g. timeout, deadlock).
+- **GenDeltaDdl** — Connects to Informix (read-only), reads systables/syscolumns for each base table in [Tables], **outputs** `CREATE TABLE <table>_delta (...)` SQL (base columns + delta columns). Does **not** execute DDL. SERIAL/SERIAL8 → INTEGER/INT8 in delta. Default config path `etc/sync.ini`.
+- **GenDeltaTriggers** — Same config/connection. For each table **outputs** `CREATE TRIGGER` for INSERT/UPDATE/DELETE on the base table (insert into `<table>_delta`) and optionally the registry table DDL and triggers on each delta table that insert into the registry. Does **not** execute anything. Uses [Delta] column names and SequenceName.
+
+Other classes: SyncConfig (loads sync.ini), Connections (JDBC), InformixMeta (systables/syscolumns, PK/unique discovery, getTableColumnsDdl), ColtypeToDdl (coltype/collength → DDL type; toDeltaDdl for SERIAL→INTEGER etc.), MssqlApplier (INSERT/UPDATE/DELETE with conflict rules), IniReader, TableMeta.
+
+---
+
+## Build and run (from repo root)
+
+- **make build** — compile (`mvn -q -f pom.xml compile`).
+- **make run** — sync loop; config via `CONFIG` (default `etc/sync.ini`).
+- **make run-once** — sync once and exit.
+- **make gen-ddl** — generate delta DDL to stdout; or `./bin/gen-ddl -o sql/delta_ddl.sql`.
+- **make gen-triggers** — generate trigger DDL to stdout; or `./bin/gen-triggers -o sql/triggers.sql --drop`.
+- **make test-connect** — run ConnectionTest (Informix + MS SQL).
+- **make jar** — build executable jar. **make clean** — remove target/.
+
+Run scripts in **bin/** use two-file mode if `etc/database.ini` exists (--config etc/static.ini --database etc/database.ini), else single-file (--config etc/sync.ini). Override by passing --config/--database explicitly.
+
+---
+
+## Informix specifics used in code
+
+- **Catalog**: systables (tabname, tabid), syscolumns (tabid, colno, colname, coltype, collength), sysconstraints (tabid, constrtype 'P'/'U', idxname), sysindexes (tabid, idxname, idxtype 'U'/'u', part1..part16). Table name in lookups is used **as-is** (no uppercase).
+- **coltype/collength** → DDL type (see ColtypeToDdl): CHAR, INTEGER, SERIAL, VARCHAR, DATETIME YEAR TO FRACTION(3), etc.; for delta tables SERIAL→INTEGER, SERIAL8/BIGSERIAL→INT8.
+
+---
+
+## Summary
+
+This repo is a **Java 8 / Maven** sync: read ordered changes from Informix delta tables (one shared sequence), apply to MS SQL, mark done. Config in **etc/sync.ini**. Sources in **src/**, run scripts in **bin/**, SQL in **sql/**. Optional registry table reduces round-trips. DDL and triggers are **generated** (GenDeltaDdl, GenDeltaTriggers) and run manually on Informix; the sync does not create tables or triggers.

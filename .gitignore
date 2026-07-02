@@ -1,0 +1,16 @@
+/target/
+*.class
+*.jar
+*.log
+
+# Credentials: do not commit
+etc/database.ini
+etc/test_dbs.ini
+etc/eis_kafka.ini
+tst/
+log/
+tmp/
+.vscode/
+implemetnation/
+run_a_test.sh
+state/ 

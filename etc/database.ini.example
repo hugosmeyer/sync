@@ -1,0 +1,23 @@
+# Database connection details (credentials).
+# Copy to database.ini and fill in. Do not commit database.ini.
+# Use: --config etc/static.ini --database etc/database.ini
+
+[Source]
+Type = Informix
+Host =
+Port = 1533
+Database =
+Server =
+User =
+Password =
+
+[Destination]
+Type = MSSQL
+Host =
+Port = 1433
+Database =
+Schema = dbo
+User =
+Password =
+Encrypt = true
+TrustServerCertificate = true
