@@ -1,0 +1,61 @@
+#!/bin/sh
+# Launch a sync main class with the packaged JAR + lib/ (no Maven required).
+# Usage: bin/run-java <main-class> [args...]
+#
+# Looks for:
+#   $SYNC_JAR                         — explicit jar path (optional)
+#   $SYNC_HOME/lib or ./lib           — flat deploy layout
+#   $SYNC_HOME/target/lib or ./target/lib — after "make jar"
+# JAVA_HOME is used when set.
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "$SYNC_HOME" ]; then
+  ROOT="$SYNC_HOME"
+fi
+cd "$ROOT" || exit 1
+
+JAR_NAME="informix-mssql-sync-1.0-SNAPSHOT.jar"
+
+if [ -n "$SYNC_JAR" ] && [ -f "$SYNC_JAR" ]; then
+  JAR="$SYNC_JAR"
+elif [ -f "$ROOT/$JAR_NAME" ]; then
+  JAR="$ROOT/$JAR_NAME"
+elif [ -f "$ROOT/target/$JAR_NAME" ]; then
+  JAR="$ROOT/target/$JAR_NAME"
+else
+  JAR=""
+fi
+
+if [ -d "$ROOT/lib" ]; then
+  LIBDIR="$ROOT/lib"
+elif [ -d "$ROOT/target/lib" ]; then
+  LIBDIR="$ROOT/target/lib"
+else
+  LIBDIR=""
+fi
+
+MAIN="$1"
+if [ -z "$MAIN" ]; then
+  echo "Usage: bin/run-java <main-class> [args...]" >&2
+  exit 2
+fi
+shift
+
+if [ -z "$JAR" ] || [ -z "$LIBDIR" ]; then
+  echo "Packaged jar not found. Build once with Maven, then copy jar + lib/ here:" >&2
+  echo "  make jar" >&2
+  echo "  # jar: target/$JAR_NAME" >&2
+  echo "  # deps: target/lib/" >&2
+  echo "Or set SYNC_JAR / SYNC_HOME. For local Maven runs use: make run-sql / make run-kafka" >&2
+  exit 1
+fi
+
+if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA="$JAVA_HOME/bin/java"
+else
+  JAVA="java"
+fi
+
+# Quote so the shell does not expand *; the JVM expands lib/*
+CP="$JAR:$LIBDIR/*"
+exec "$JAVA" -cp "$CP" "$MAIN" "$@"

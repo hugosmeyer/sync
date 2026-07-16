@@ -1,9 +1,12 @@
 #!/bin/sh
+# Kafka sync via packaged jar (no Maven).
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
+
 if [ -f etc/database.ini ]; then
   set -- --config etc/static.ini --database etc/database.ini "$@"
 else
   set -- --config etc/sync.ini "$@"
 fi
-exec mvn -q -f pom.xml compile exec:java -Psync-kafka -Dexec.args="$*"
+
+exec "$ROOT/bin/run-java" sync.KafkaSync "$@"

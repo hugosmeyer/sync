@@ -25,11 +25,12 @@ help:
 	@echo "  make test-harness-reverse CONFIG=... DATABASE=... F=file OUT=file - reverse on source, write reverse journal"
 	@echo "  make test-harness-dump-keys  - print Keys from Informix (vet vs static.ini)"
 	@echo "  (test-harness: use DEBUG=1, not --debug — e.g. make test-harness-verify F=file DEBUG=1)"
-	@echo "  make jar           - build executable jar (target/*.jar)"
+	@echo "  make jar           - build jar + target/lib/ (run without Maven via bin/*)"
 	@echo "  make clean         - remove target/"
 	@echo ""
 	@echo "Config: CONFIG=$(CONFIG) DATABASE=$(DATABASE)"
 	@echo "  Two-file (default): static.ini + database.ini. Single-file: make run DATABASE= CONFIG=etc/sync.ini"
+	@echo "  After make jar, bin/sync-sql etc. use java only (no Maven)."
 
 build:
 	$(MVN) compile

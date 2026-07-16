@@ -1,10 +1,12 @@
 #!/bin/sh
-# View or alter endpoint state. Same config as sync: etc/static.ini + etc/database.ini if present.
+# View or alter endpoint state via packaged jar (no Maven).
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
+
 if [ -f etc/database.ini ]; then
   set -- --config etc/static.ini --database etc/database.ini "$@"
 else
   set -- --config etc/sync.ini "$@"
 fi
-exec mvn -q -f pom.xml compile exec:java -Pendpoint-cli -Dexec.args="$*"
+
+exec "$ROOT/bin/run-java" sync.EndpointCli "$@"

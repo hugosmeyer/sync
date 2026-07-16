@@ -2,6 +2,16 @@
 
 The project is split into three programs so each destination has a simple, independent sync loop. Shared Informix delta read logic lives in `DeltaSyncRunner`; each executable wires one destination.
 
+## Running without Maven
+
+`make jar` produces `target/informix-mssql-sync-1.0-SNAPSHOT.jar` and `target/lib/`. Copy those (or flatten to `jar` + `lib/` next to `bin/`) to a host with only Java 8+. `bin/run-java` launches any main class; `bin/sync-sql`, `bin/sync-kafka`, `bin/source-tools`, and `bin/endpoint-cli` always use that jar (no Maven). For Maven-based local runs use `make run-sql` / `make run-kafka`.
+
+```bash
+bin/run-java sync.SqlSync --config etc/static_sql.ini --database etc/database.ini
+# or simply:
+bin/sync-sql --config etc/static_sql.ini --database etc/database.ini
+```
+
 ## 1. sync-sql — MS SQL updates
 
 Reads Informix delta tables and applies INSERT/UPDATE/DELETE to MS SQL.

@@ -1,4 +1,6 @@
 #!/bin/sh
+# Informix DDL/triggers/connect tools via packaged jar (no Maven).
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
-exec mvn -q -f pom.xml compile exec:java -Psource-tools -Dexec.args="$*"
+cd "$ROOT" || exit 1
+
+exec "$ROOT/bin/run-java" sync.SourceTools "$@"

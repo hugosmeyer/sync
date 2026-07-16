@@ -17,7 +17,7 @@ Keeps MS/SQL tables in sync with an Informix source by reading from delta tables
 ## Requirements
 
 - Java 8+
-- Maven 3.x
+- Maven 3.x (build only; not required to run after `make jar`)
 
 ## Config: two-file (recommended) or single-file
 
@@ -55,6 +55,23 @@ Or use the scripts in **bin/** (they run from project root; use two-file config 
 ./bin/source-tools ddl -o sql/delta_ddl.sql
 ./bin/source-tools triggers -o sql/triggers.sql
 ```
+
+**Without Maven (AIX / production):** build the jar once where Maven is available, then ship jar + deps. The `bin/` scripts prefer the packaged jar and do not need Maven:
+
+```bash
+make jar
+# Copy to the target host (flat layout):
+#   informix-mssql-sync-1.0-SNAPSHOT.jar
+#   lib/          (from target/lib/)
+#   bin/          (run-java, sync-sql, sync-kafka, source-tools, endpoint-cli)
+#   etc/
+
+./bin/sync-sql --config etc/static_sql.ini --database etc/database.ini
+./bin/sync-kafka --config etc/eis_kafka.ini --database etc/database.ini
+./bin/source-tools ddl --config etc/static_sql.ini --database etc/database.ini -o sql/delta_ddl.sql
+```
+
+Optional: `SYNC_HOME=/path/to/deploy`, `SYNC_JAR=/path/to/jar`, `JAVA_HOME=...`. Local development with Maven: `make run-sql` / `make run-kafka` (not `bin/*`).
 
 ## How it works
 
